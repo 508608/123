@@ -1,0 +1,364 @@
+# 1. 定义公共 url-test 锚点  测速
+1: &1
+  interval: 1000
+  lazy: true
+  timeout: 4000
+  tolerance: 46
+  url: 'https://cp.cloudflare.com/generate_204'
+  
+2: &2
+  exclude-filter: "游戏|流量|套餐|DNS|重置"
+
+proxy-providers:
+  良心云:
+    type: http
+    url: "https://liangxin.xyz/api/v1/liangxin?OwO=1710af10b743c845ff07965da239c16a"
+    path: ./proxy_provider/良心云.yaml
+    interval: 86400
+    health-check:
+      enable: true
+      url: https://cp.cloudflare.com
+      interval: 300
+      timeout: 1000
+      tolerance: 100
+
+  酷可云:
+    type: http
+    url: "https://api.kuke-sub.com/s/e2235f7949dde5dc5f70071bdbd67957"
+    path: ./proxy_provider/酷可云.yaml
+    interval: 86400
+    health-check:
+      enable: true
+      url: https://cp.cloudflare.com
+      interval: 300
+      timeout: 1000
+      tolerance: 100
+
+mixed-port: 7890
+redir-port: 9797
+tproxy-port: 9898
+mode: Rule
+bind-address: '*'
+ipv6: false
+allow-lan: true
+unified-delay: true
+tcp-concurrent: true
+log-level: error
+find-process-mode: always
+external-controller: 0.0.0.0:9090
+external-ui: ./dashboard
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+sniffer:
+  enable: true
+  override-destination: false
+  sniff:
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: true
+    TLS:
+      ports: [443, 8443]
+    QUIC:
+      ports: [443, 8443]
+
+tun:
+  enable: false          # 使用 eBPF 时建议设为 false，如系统不支持 eBPF 可改回 true
+  device: meta
+  stack: mixed
+  dns-hijack: [any:53, tcp://any:53]
+#  udp-timeout: 300
+  auto-route: true
+  auto-redirect: false
+  auto-detect-interface: true
+  strict-route: true
+  mtu: 1500
+
+dns:
+  enable: true
+  ipv6: false
+  listen: 0.0.0.0:1053
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "rule-set:Fake-IP-Filter"
+    - "*.lan"
+    - "*.local"
+  proxy-server-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver-policy:
+    "rule-set:cn_domain":
+      - 223.5.5.5
+      - 119.29.29.29
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+    - https://dns.alidns.com/dns-query
+  fake-ip-range6: fc00::/18
+
+proxies:
+  - {name: DNS_Hijack, type: dns}
+
+proxy-groups:
+  - name: 国外代理
+    type: select
+#    defer-shutdown: 0
+    proxies: [良心云, 酷可云, 手动选择, 国内直连]
+
+  - name: 谷歌ai
+    type: url-test
+    <<: *1
+    hidden: true
+    use:
+      - 良心云
+    filter: "(?i)日本高速03|香港高速03|美国高速01|新加坡专线03"
+
+  - name: 手动选择
+    <<: *2
+    type: select
+    use:
+      - 酷可云
+      - 良心云
+    
+  - name: 流媒体
+    type: select
+    proxies: [良心云, 酷可云, 手动选择]
+    
+  - name: 谷歌服务
+    type: url-test
+    <<: *1
+    hidden: true
+    use:
+      - 良心云
+    filter: "(?i)新加坡"
+
+  - name: 良心云
+    type: url-test
+    <<: [*1,*2]
+    use:
+      - 良心云
+    hidden: true
+
+  - name: 酷可云
+    type: url-test
+    <<: [*1,*2]
+    use:
+      - 酷可云
+    hidden: true
+
+  - name: 国内直连
+    <<: *1
+    type: select
+    hidden: true
+    proxies: [DIRECT]
+
+  - name: 漏网之鱼
+    type: select
+    proxies: [良心云, 酷可云, 国内直连]
+
+rule-providers:
+  Fake-IP-Filter:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/Fake-IP-Filter.mrs
+    url: "https://ghfast.top/github.com/DustinWin/ruleset_geodata/raw/refs/heads/mihomo-ruleset/fakeip-filter.mrs"
+    proxy: DIRECT
+  proxy_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/proxy_domain.mrs
+    url: "https://ghfast.top/github.com/DustinWin/ruleset_geodata/raw/refs/heads/mihomo-ruleset/proxy.mrs"
+    proxy: DIRECT
+  cn_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/cn_ip.mrs
+    url: "https://ghfast.top/github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/cn.mrs"
+    proxy: DIRECT
+  private_ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/private_ip.mrs
+    url: "https://ghfast.top/github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/private.mrs"
+    proxy: DIRECT
+  cn_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/cn_domain.mrs
+    url: "https://ghfast.top/github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/cn.mrs"
+    proxy: DIRECT
+  private_domain:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/private_domain.mrs
+    url: "https://ghfast.top/github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/private.mrs"
+    proxy: DIRECT
+
+  AI_域:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/AI_域.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/DustinWin/ruleset_geodata/raw/refs/heads/mihomo-ruleset/ai.mrs"
+    proxy: DIRECT
+  AI_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/AI_IP.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/ai.mrs"
+    proxy: DIRECT
+
+  GoogleFCM_域:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/GoogleFCM_域.mrs
+    url: "https://cdn.jsdelivr.net/gh/GitMetaio/rule@master/rule/Clash/GoogleFCM/GoogleFCM_OCD_Domain.mrs"
+    proxy: DIRECT
+  GoogleFCM_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/GoogleFCM_IP.mrs
+    url: "https://cdn.jsdelivr.net/gh/GitMetaio/rule@master/rule/Clash/GoogleFCM/GoogleFCM_OCD_IP.mrs"
+    proxy: DIRECT
+
+  Twitter_域:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/Twitter.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo-lite/geosite/twitter.mrs"
+    proxy: DIRECT
+
+  Twitter_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/Twitter_IP.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo-lite/geoip/twitter.mrs"
+    proxy: DIRECT
+
+  Google_域:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/Google_域.mrs
+    url: "https://ghfast.top/github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/google.mrs"
+    proxy: DIRECT
+
+  Google_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/Google_IP.mrs
+    url: "https://ghfast.top/github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geoip/google.mrs"
+    proxy: DIRECT
+
+  youtube_域:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/youtube_域.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/DustinWin/ruleset_geodata/raw/refs/heads/mihomo-ruleset/youtube.mrs"
+    proxy: DIRECT
+
+  youtube_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/youtube_IP.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/peiyingyao/Rule-for-OCD/raw/refs/heads/master/rule/Clash/YouTube/YouTube_OCD_IP.mrs"
+    proxy: DIRECT
+
+  Telegram_域:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/Telegram_域.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo-lite/geosite/telegram.mrs"
+    proxy: DIRECT
+
+  Telegram_IP:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/Telegram_IP.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo-lite/geoip/telegram.mrs"
+    proxy: DIRECT
+
+  TikTok_域:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/TikTok_域.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo-lite/geosite/tiktok.mrs"
+    proxy: DIRECT
+    
+  GitHub_域:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    path: ./rule_provider/GitHub_域.mrs
+    url: "https://v6.gh-proxy.org/https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo-lite/geosite/github.mrs"
+
+rules:
+#  - DST-PORT,53,DNS_Hijack
+
+  - PROCESS-NAME,org.zwanoo.android.speedtest,手动选择
+  - PROCESS-NAME,com.kmxs.reader,国内直连   #七猫小说
+
+  - OR,((RULE-SET,GoogleFCM_IP),(RULE-SET,GoogleFCM_域)),国内直连
+
+  - PROCESS-NAME,com.openai.chatgpt,谷歌ai
+  - DOMAIN-SUFFIX,copilot.microsoft.com,谷歌ai
+  - DOMAIN-SUFFIX,openai.azure.com,谷歌ai
+  - DOMAIN,edgeservices.bing.com,谷歌ai
+  - DOMAIN,sydney.bing.com,谷歌ai
+  - OR,((RULE-SET,AI_域),(RULE-SET,AI_IP)),谷歌ai
+
+  - RULE-SET,TikTok_域,流媒体
+  - PROCESS-NAME,xyz.nextalone.nagram,流媒体
+  - RULE-SET,GitHub_域,流媒体
+  - OR,((RULE-SET,Telegram_域),(RULE-SET,Telegram_IP)),流媒体
+  - OR,((RULE-SET,youtube_域),(RULE-SET,youtube_IP)),流媒体
+
+  - OR,((RULE-SET,Google_域),(RULE-SET,Google_IP)),谷歌服务
+
+  - OR,((RULE-SET,Twitter_域),(RULE-SET,Twitter_IP)),流媒体
+
+  - OR,((RULE-SET,cn_ip),(RULE-SET,cn_domain),(RULE-SET,private_ip),(RULE-SET,private_domain)),国内直连
+
+  - RULE-SET,proxy_domain,国外代理
+
+  - MATCH,漏网之鱼
